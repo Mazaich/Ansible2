@@ -34,3 +34,66 @@
       register: create_db
       failed_when: create_db.rc != 0 and create_db.rc !=82
       changed_when: create_db.rc == 0
+
+- name: Install and configure Lighthouse
+  hosts: lighthouse
+  become: true
+  vars_files:
+    - group_vars/lighthouse/vars.yml
+  tasks:
+    - name: Install EPEL repository
+      ansible.builtin.yum:
+        name: epel-release
+        state: present
+
+    - name: Install nginx and unzip
+      ansible.builtin.yum:
+        name:
+          - nginx
+          - unzip
+        state: present
+
+    - name: Start and enable nginx
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+
+    - name: Create directory for Lighthouse
+      ansible.builtin.file:
+        path: "{{ lighthouse_dir }}"
+        state: directory
+        owner: "{{ nginx_user }}"
+        group: "{{ nginx_user }}"
+        mode: '0755'
+
+    - name: Download Lighthouse archive
+      ansible.builtin.get_url:
+        url: "{{ lighthouse_url }}"
+        dest: "/tmp/lighthouse-master.tar.gz"
+        mode: '0644'
+
+    - name: Extract Lighthouse
+      ansible.builtin.unarchive:
+        src: "/tmp/lighthouse-master.tar.gz"
+        dest: "{{ lighthouse_dir }}"
+        remote_src: true
+        extra_opts: [--strip-components=1]
+        owner: "{{ nginx_user }}"
+        group: "{{ nginx_user }}"
+      notify: restart nginx
+
+    - name: Deploy nginx config for Lighthouse
+      ansible.builtin.template:
+        src: lighthouse_nginx.conf.j2
+        dest: /etc/nginx/conf.d/lighthouse.conf
+        owner: root
+        group: root
+        mode: '0644'
+      notify: restart nginx
+
+  handlers:
+    - name: restart nginx
+      ansible.builtin.service:
+        name: nginx
+        state: restarted
